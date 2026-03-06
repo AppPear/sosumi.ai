@@ -5,6 +5,12 @@ import type { ExternalPolicyEnv } from "./external"
 import { fetchExternalDocumentationMarkdown } from "./external"
 import { fetchHIGPageData, renderHIGFromJSON } from "./hig"
 import { fetchJSONData, renderFromJSON } from "./reference"
+import {
+  fetchAppleSampleCodeByPath,
+  fetchAppleSampleCodeSource,
+  searchAppleSampleCode,
+  searchSampleCodeSource,
+} from "./samplecode"
 import { searchAppleDeveloperDocs } from "./search"
 import { generateAppleDocUrl, normalizeDocumentationPath } from "./url"
 import { fetchVideoTranscriptMarkdown } from "./video"
@@ -306,6 +312,347 @@ export function createMcpServer(externalPolicyEnv: ExternalPolicyEnv = {}) {
               text: `Error fetching Apple video transcript for "${path}": ${errorMessage}`,
             },
           ],
+        }
+      }
+    },
+  )
+
+  // Register Apple sample code search tool
+  server.registerTool(
+    "searchAppleSampleCode",
+    {
+      title: "Search Apple Sample Code",
+      description: "Search Apple sample code metadata and return structured results",
+      inputSchema: {
+        query: z.string().describe("Search query for Apple sample code"),
+        framework: z.string().optional().describe("Optional framework filter"),
+        platform: z.string().optional().describe("Optional platform filter"),
+        language: z.string().optional().describe("Optional language filter"),
+        hasSource: z.boolean().optional().describe("Filter by source archive availability"),
+      },
+      outputSchema: {
+        query: z.string().describe("The search query that was executed"),
+        results: z
+          .array(
+            z.object({
+              title: z.string(),
+              path: z.string(),
+              url: z.string(),
+              abstract: z.string(),
+              framework: z.string(),
+              frameworks: z.array(z.string()),
+              platforms: z.array(z.string()),
+              language: z.string(),
+              hasSource: z.boolean(),
+              sourceDownloadUrl: z.string().optional(),
+              sourceChecksum: z.string().optional(),
+              lastSeenHash: z.string(),
+              score: z.number(),
+            }),
+          )
+          .describe("Array of sample search results"),
+      },
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true,
+      },
+    },
+    async ({ query, framework, platform, language, hasSource }) => {
+      try {
+        const results = await searchAppleSampleCode(query, {
+          framework,
+          platform,
+          language,
+          hasSource,
+        })
+
+        const structuredContent = {
+          query,
+          results: results.map((result) => ({
+            title: result.metadata.title,
+            path: result.metadata.path,
+            url: `https://developer.apple.com${result.metadata.path}`,
+            abstract: result.metadata.abstract,
+            framework: result.metadata.framework,
+            frameworks: result.metadata.frameworks,
+            platforms: result.metadata.platforms,
+            language: result.metadata.language,
+            hasSource: result.metadata.hasSource,
+            sourceDownloadUrl: result.metadata.sourceDownloadUrl,
+            sourceChecksum: result.metadata.sourceChecksum,
+            lastSeenHash: result.metadata.lastSeenHash,
+            score: result.score,
+          })),
+        }
+
+        if (results.length === 0) {
+          return {
+            content: [
+              {
+                type: "text" as const,
+                text: `No Apple sample code results found for "${query}"`,
+              },
+            ],
+            structuredContent,
+          }
+        }
+
+        const summary =
+          `Found ${results.length} sample code result(s) for "${query}":\n\n` +
+          results
+            .map(
+              (result, index) =>
+                `${index + 1}. ${result.metadata.title}\n   https://developer.apple.com${result.metadata.path}\n   ${result.metadata.abstract || "No abstract"}\n   hasSource=${result.metadata.hasSource}`,
+            )
+            .join("\n\n")
+
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: summary,
+            },
+          ],
+          structuredContent,
+        }
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : "Unknown error"
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: `Error searching Apple sample code: ${errorMessage}`,
+            },
+          ],
+          structuredContent: {
+            query,
+            results: [],
+          },
+        }
+      }
+    },
+  )
+
+  server.registerTool(
+    "fetchAppleSampleCode",
+    {
+      title: "Fetch Apple Sample Code",
+      description: "Fetch an Apple sample code article by path and return markdown with metadata",
+      inputSchema: {
+        path: z
+          .string()
+          .describe(
+            "Sample code path (e.g., '/documentation/avfoundation/avcam-building-a-camera-app')",
+          ),
+      },
+      outputSchema: {
+        metadata: z.object({
+          sampleId: z.string(),
+          path: z.string(),
+          title: z.string(),
+          abstract: z.string(),
+          framework: z.string(),
+          frameworks: z.array(z.string()),
+          platforms: z.array(z.string()),
+          language: z.string(),
+          hasSource: z.boolean(),
+          sourceDownloadUrl: z.string().optional(),
+          sourceChecksum: z.string().optional(),
+          lastSeenHash: z.string(),
+        }),
+      },
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true,
+      },
+    },
+    async ({ path }) => {
+      try {
+        const result = await fetchAppleSampleCodeByPath(path)
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: result.markdown,
+            },
+          ],
+          structuredContent: {
+            metadata: result.metadata,
+          },
+        }
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : "Unknown error"
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: `Error fetching Apple sample code for "${path}": ${errorMessage}`,
+            },
+          ],
+        }
+      }
+    },
+  )
+
+  server.registerTool(
+    "fetchAppleSampleSource",
+    {
+      title: "Fetch Apple Sample Source",
+      description:
+        "Fetch and index Apple sample source archive on-demand, returning file snippets and paths",
+      inputSchema: {
+        sample: z
+          .string()
+          .describe(
+            "Sample path or doc identifier (e.g., '/documentation/avfoundation/avcam-building-a-camera-app')",
+          ),
+        glob: z.string().optional().describe("Optional glob matcher for archive files"),
+        maxFiles: z
+          .number()
+          .int()
+          .min(1)
+          .max(120)
+          .optional()
+          .describe("Maximum number of files to extract"),
+      },
+      outputSchema: {
+        indexedAt: z.string(),
+        cacheHit: z.boolean(),
+        files: z.array(
+          z.object({
+            path: z.string(),
+            language: z.string(),
+            snippet: z.string(),
+          }),
+        ),
+        metadata: z.object({
+          sampleId: z.string(),
+          path: z.string(),
+          title: z.string(),
+          abstract: z.string(),
+          framework: z.string(),
+          frameworks: z.array(z.string()),
+          platforms: z.array(z.string()),
+          language: z.string(),
+          hasSource: z.boolean(),
+          sourceDownloadUrl: z.string().optional(),
+          sourceChecksum: z.string().optional(),
+          lastSeenHash: z.string(),
+        }),
+      },
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true,
+      },
+    },
+    async ({ sample, glob, maxFiles }) => {
+      try {
+        const result = await fetchAppleSampleCodeSource(sample, { glob, maxFiles })
+        const summary =
+          `${result.cacheHit ? "Using cached" : "Indexed new"} source for ${result.metadata.title}\n` +
+          `Files returned: ${result.files.length}\nIndexed at: ${result.indexedAt}`
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: summary,
+            },
+          ],
+          structuredContent: result,
+        }
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : "Unknown error"
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: `Error fetching Apple sample source for "${sample}": ${errorMessage}`,
+            },
+          ],
+        }
+      }
+    },
+  )
+
+  server.registerTool(
+    "searchAppleSampleSource",
+    {
+      title: "Search Apple Sample Source",
+      description: "Search indexed Apple sample source files and return ranked code snippets",
+      inputSchema: {
+        query: z.string().describe("Search query for indexed source code"),
+        framework: z.string().optional().describe("Optional framework filter"),
+        platform: z.string().optional().describe("Optional platform filter"),
+        maxResults: z
+          .number()
+          .int()
+          .min(1)
+          .max(100)
+          .optional()
+          .describe("Maximum results to return"),
+      },
+      outputSchema: {
+        query: z.string(),
+        results: z.array(
+          z.object({
+            sampleId: z.string(),
+            samplePath: z.string(),
+            sampleTitle: z.string(),
+            sampleUrl: z.string(),
+            framework: z.string(),
+            platform: z.array(z.string()),
+            filePath: z.string(),
+            language: z.string(),
+            score: z.number(),
+            snippet: z.string(),
+          }),
+        ),
+      },
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true,
+      },
+    },
+    async ({ query, framework, platform, maxResults }) => {
+      try {
+        const results = await searchSampleCodeSource(query, { framework, platform, maxResults })
+        const summary =
+          results.length === 0
+            ? `No indexed sample source results found for "${query}". Use fetchAppleSampleSource first.`
+            : `Found ${results.length} indexed source result(s) for "${query}".`
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: summary,
+            },
+          ],
+          structuredContent: {
+            query,
+            results,
+          },
+        }
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : "Unknown error"
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: `Error searching Apple sample source: ${errorMessage}`,
+            },
+          ],
+          structuredContent: {
+            query,
+            results: [],
+          },
         }
       }
     },

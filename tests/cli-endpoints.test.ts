@@ -81,5 +81,32 @@ describe("CLI endpoint mapping", () => {
     it("throws for unknown options", () => {
       expect(() => parseCliArgs(["fetch", "swift", "--wat"])).toThrow("Unknown option: --wat")
     })
+
+    it("parses sample source extraction options", () => {
+      expect(
+        parseCliArgs([
+          "sample",
+          "source",
+          "/documentation/avfoundation/avcam-building-a-camera-app",
+          "--glob",
+          "**/*.swift",
+          "--max-files",
+          "30",
+          "--json",
+        ]),
+      ).toEqual({
+        help: false,
+        flags: {
+          json: true,
+          glob: "**/*.swift",
+          maxFiles: 30,
+        },
+        positionals: [
+          "sample",
+          "source",
+          "/documentation/avfoundation/avcam-building-a-camera-app",
+        ],
+      })
+    })
   })
 })

@@ -98,6 +98,22 @@ See [the website](https://sosumi.ai/#clients) for client-specific instructions.
   - Parameters: `url` (string) - External URL (e.g., `https://apple.github.io/swift-argument-parser/documentation/argumentparser`)
   - Returns content as Markdown
 
+- `searchAppleSampleCode` - Searches Apple sample code metadata
+  - Parameters: `query` (string), optional `framework`, `platform`, `language`, `hasSource`
+  - Returns ranked sample metadata including source availability and checksum hints
+
+- `fetchAppleSampleCode` - Fetches Apple sample code article markdown by path
+  - Parameters: `path` (string) - Sample path (e.g., `/documentation/avfoundation/avcam-building-a-camera-app`)
+  - Returns markdown plus structured metadata (including download/checksum when available)
+
+- `fetchAppleSampleSource` - On-demand fetch + index of sample source ZIPs
+  - Parameters: `sample` (string), optional `glob`, `maxFiles`
+  - Returns indexed file snippets and provenance paths
+
+- `searchAppleSampleSource` - Searches indexed sample source snippets
+  - Parameters: `query` (string), optional `framework`, `platform`, `maxResults`
+  - Returns ranked snippets with sample/file provenance
+
 ### CLI
 
 Sosumi also provides a CLI that complements MCP:
@@ -131,6 +147,12 @@ sosumi fetch https://apple.github.io/swift-argument-parser/documentation/argumen
 
 # Apple documentation search
 sosumi search "SwiftData"
+
+# Apple sample code search and fetch
+sosumi sample search "camera app"
+sosumi sample fetch /documentation/avfoundation/avcam-building-a-camera-app
+sosumi sample source /documentation/avfoundation/avcam-building-a-camera-app --glob "**/*.swift" --max-files 40
+sosumi sample source-search "AVCaptureSession actor concurrency"
 ```
 
 Run a local server from the published package:

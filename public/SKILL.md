@@ -70,6 +70,10 @@ Use these when Sosumi is configured as an MCP server (`https://sosumi.ai/mcp`):
 | `fetchAppleDocumentation` | `path: string` | Fetch Apple docs or HIG content by path as Markdown |
 | `fetchAppleVideoTranscript` | `path: string` | Fetch Apple video transcript by `/videos/play/...` path |
 | `fetchExternalDocumentation` | `url: string` | Fetch external Swift-DocC page by absolute HTTPS URL |
+| `searchAppleSampleCode` | `query: string`, optional `framework`, `platform`, `language`, `hasSource` | Search Apple sample metadata and source availability |
+| `fetchAppleSampleCode` | `path: string` | Fetch Apple sample code page markdown + metadata |
+| `fetchAppleSampleSource` | `sample: string`, optional `glob`, `maxFiles` | Download/index sample source ZIP and return file snippets |
+| `searchAppleSampleSource` | `query: string`, optional `framework`, `platform`, `maxResults` | Search indexed sample source snippets |
 
 ## Best Practices
 

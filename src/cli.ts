@@ -9,6 +9,12 @@ import {
   renderHIGTableOfContents,
 } from "./lib/hig"
 import { fetchJSONData, renderFromJSON } from "./lib/reference"
+import {
+  fetchAppleSampleCodeByPath,
+  fetchAppleSampleCodeSource,
+  searchAppleSampleCode,
+  searchSampleCodeSource,
+} from "./lib/samplecode"
 import { searchAppleDeveloperDocs } from "./lib/search"
 import { generateAppleDocUrl, normalizeDocumentationPath } from "./lib/url"
 import { fetchVideoTranscriptMarkdown } from "./lib/video"
@@ -17,12 +23,18 @@ function printUsage() {
   console.error(`Usage:
   sosumi fetch <url-or-path> [--json]
   sosumi search <query> [--json]
+  sosumi sample search <query> [--json]
+  sosumi sample fetch <path> [--json]
+  sosumi sample source <path-or-id> [--glob <pattern>] [--max-files <n>] [--json]
+  sosumi sample source-search <query> [--json]
   sosumi serve [wrangler-dev-args...]
 
 Examples:
   npx @nshipster/sosumi fetch https://developer.apple.com/documentation/swift/array
   npx @nshipster/sosumi fetch /videos/play/wwdc2021/10133
   npx @nshipster/sosumi search "SwiftData"
+  npx @nshipster/sosumi sample search "camera app"
+  npx @nshipster/sosumi sample source /documentation/avfoundation/avcam-building-a-camera-app --glob "**/*.swift" --max-files 40
   npx @nshipster/sosumi serve --port 8787
 `)
 }
@@ -173,6 +185,105 @@ async function runSearch(query: string, json: boolean) {
   printTextOutput(resultText)
 }
 
+async function runSampleSearch(query: string, json: boolean) {
+  const trimmedQuery = query.trim()
+  if (!trimmedQuery) {
+    console.error("Sample search query cannot be empty")
+    process.exitCode = 1
+    return
+  }
+
+  const results = await searchAppleSampleCode(trimmedQuery)
+  if (json) {
+    printJsonOutput({ query: trimmedQuery, results })
+    return
+  }
+
+  if (results.length === 0) {
+    console.error(`No sample results found for "${trimmedQuery}"`)
+    process.exitCode = 2
+    return
+  }
+
+  const output =
+    `Found ${results.length} sample result(s) for "${trimmedQuery}":\n\n` +
+    results
+      .map(
+        (result, index) =>
+          `${index + 1}. ${result.metadata.title}\n   https://developer.apple.com${result.metadata.path}\n   ${result.metadata.abstract || "No abstract"}\n   hasSource=${result.metadata.hasSource}`,
+      )
+      .join("\n\n")
+
+  printTextOutput(output)
+}
+
+async function runSampleFetch(path: string, json: boolean) {
+  const details = await fetchAppleSampleCodeByPath(path)
+  if (json) {
+    printJsonOutput({
+      metadata: details.metadata,
+      content: details.markdown,
+    })
+    return
+  }
+  printTextOutput(details.markdown)
+}
+
+async function runSampleSource(
+  samplePathOrId: string,
+  json: boolean,
+  options: { glob?: string; maxFiles?: number },
+) {
+  const result = await fetchAppleSampleCodeSource(samplePathOrId, options)
+  if (json) {
+    printJsonOutput(result)
+    return
+  }
+
+  const header =
+    `${result.cacheHit ? "Using cached" : "Indexed new"} source for ${result.metadata.title}\n` +
+    `Indexed at: ${result.indexedAt}\n` +
+    `Returned files: ${result.files.length}\n\n`
+
+  const body = result.files
+    .map((file, index) => `${index + 1}. ${file.path} (${file.language})\n${file.snippet}\n`)
+    .join("\n")
+
+  printTextOutput(`${header}${body}`)
+}
+
+async function runSampleSourceSearch(query: string, json: boolean) {
+  const trimmedQuery = query.trim()
+  if (!trimmedQuery) {
+    console.error("Sample source search query cannot be empty")
+    process.exitCode = 1
+    return
+  }
+
+  const results = await searchSampleCodeSource(trimmedQuery)
+  if (json) {
+    printJsonOutput({ query: trimmedQuery, results })
+    return
+  }
+
+  if (results.length === 0) {
+    console.error(`No indexed sample source results found for "${trimmedQuery}"`)
+    process.exitCode = 2
+    return
+  }
+
+  const output =
+    `Found ${results.length} indexed sample source result(s) for "${trimmedQuery}":\n\n` +
+    results
+      .map(
+        (result, index) =>
+          `${index + 1}. ${result.sampleTitle} :: ${result.filePath}\n   ${result.sampleUrl}\n   score=${result.score}\n${result.snippet}`,
+      )
+      .join("\n\n")
+
+  printTextOutput(output)
+}
+
 export async function main(argv: string[] = process.argv.slice(2)) {
   const { help, flags, positionals } = parseCliArgs(argv)
   if (help) {
@@ -197,6 +308,42 @@ export async function main(argv: string[] = process.argv.slice(2)) {
   if (command === "search") {
     await runSearch(payload, flags.json)
     return
+  }
+
+  if (command === "sample") {
+    if (rest.length < 2) {
+      printUsage()
+      process.exitCode = 1
+      return
+    }
+
+    const [sampleCommand, ...sampleRest] = rest
+    const samplePayload = sampleRest.join(" ")
+
+    if (sampleCommand === "search") {
+      await runSampleSearch(samplePayload, flags.json)
+      return
+    }
+
+    if (sampleCommand === "fetch") {
+      await runSampleFetch(samplePayload, flags.json)
+      return
+    }
+
+    if (sampleCommand === "source") {
+      await runSampleSource(samplePayload, flags.json, {
+        glob: flags.glob,
+        maxFiles: flags.maxFiles,
+      })
+      return
+    }
+
+    if (sampleCommand === "source-search") {
+      await runSampleSourceSearch(samplePayload, flags.json)
+      return
+    }
+
+    throw new Error(`Unknown sample command: ${sampleCommand}`)
   }
 
   // "serve" is still handled by bin wrapper to keep wrangler process behavior.

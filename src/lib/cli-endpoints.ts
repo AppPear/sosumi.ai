@@ -6,18 +6,42 @@ export interface CliParseResult {
   help: boolean
   flags: {
     json: boolean
+    glob?: string
+    maxFiles?: number
   }
   positionals: string[]
 }
 
 export function parseCliArgs(argv: string[]): CliParseResult {
-  const flags = { json: false }
+  const flags: CliParseResult["flags"] = { json: false }
   const positionals: string[] = []
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]
     if (arg === "--json") {
       flags.json = true
+      continue
+    }
+    if (arg === "--glob") {
+      const value = argv[i + 1]
+      if (!value || value.startsWith("--")) {
+        throw new Error("Missing value for --glob")
+      }
+      flags.glob = value
+      i += 1
+      continue
+    }
+    if (arg === "--max-files") {
+      const value = argv[i + 1]
+      if (!value || value.startsWith("--")) {
+        throw new Error("Missing value for --max-files")
+      }
+      const parsed = Number(value)
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 120) {
+        throw new Error("--max-files must be an integer between 1 and 120")
+      }
+      flags.maxFiles = parsed
+      i += 1
       continue
     }
     if (arg === "--base-url") {
